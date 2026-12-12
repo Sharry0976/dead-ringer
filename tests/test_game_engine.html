@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Dead Ringer — JS Unit Tests</title>
+</head>
+<body>
+  <pre id="test-output">Running...</pre>
+  <script src="../src/data/prompts.js"></script>
+  <script src="../src/engine/gameEngine.js"></script>
+  <script src="../src/comms/commsStub.js"></script>
+  <script src="../src/comms/voiceRtc.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const results = [];
+      let passed = 0;
+      let failed = 0;
+
+      function assert(cond, msg) {
+        if (!cond) {
+          throw new Error(msg || 'Assertion failed');
+        }
+      }
+
+      function assertEqual(actual, expected, msg) {
+        if (actual !== expected) {
+          throw new Error((msg || 'Mismatch') + ': expected ' + JSON.stringify(expected) + ', got ' + JSON.stringify(actual));
+        }
+      }
+
+      function test(name, fn) {
+        try {
+          const res = fn();
+          if (res && typeof res.then === 'function') {
+            return res.then(function () {
+              passed += 1;
+              results.push('PASS: ' + name);
+            }).catch(function (err) {
+              failed += 1;
+              results.push('FAIL: ' + name + ' -> ' + (err && err.message ? err.message : err));
+            });
+          }
+          passed += 1;
+          results.push('PASS: ' + name);
+        } catch (err) {
+          failed += 1;
+          results.push('FAIL: ' + name + ' -> ' + (err && err.message ? err.message : err));
+        }
+        return Promise.resolve();
+      }
+
+      const ns = window.DeadRinger;
+      const eng = ns.engine;
+
+      // Deterministic RNG helper
+      function seqRng(values) {
+        let i = 0;
+        return function () {
+          const v = values[i % values.length];
+          i += 1;
+          return v;
+        };
+      }
+
+      const queue = [
+        test('Prompt deck has 18 unique prompts matching q01-q18', function () {
+          assertEqual(ns.PROMPTS.length, 18, 'Prompt count');
+          const ids = new Set(ns.PROMPTS.map(function (p) { return p.id; }));
+          assertEqual(ids.size, 18, 'Unique prompt IDs');
+        }),
+
+        test('Settings validation clamps NaN, negative numbers, and invalid enums', function () {
+          let st = eng.createInitialState();
+          st = eng.updateSettings(st, {
+            winCondition: 'INVALID',
+            crimeMode: 'INVALID',
+            ambushRule: 'INVALID',
+            totalRounds: -5,
+            targetScore: 10,
+            timerSeconds: 2,
+            killerPoints: -100,
+            detectivePoints: NaN,
+            civilianPoints: -1,
+            falseAccusationPenalty: -20,
+            maxQuestions: 0
+          });
+          assertEqual(st.settings.winCondition, 'ROUNDS');
+          assertEqual(st.settings.crimeMode, 'PASS_AND_PLAY');
+          assertEqual(st.settings.ambushRule, 'SURVIVE');
+          assertEqual(st.settings.totalRounds, 1);
+          assertEqual(st.settings.targetScore, 100);
+          assertEqual(st.settings.timerSeconds, 15);
+          assertEqual(st.settings.killerPoints, 0);
+          assertEqual(st.settings.detectivePoints, 600);
+          assertEqual(st.settings.civilianPoints, 0);
+          assertEqual(st.settings.falseAccusationPenalty, 0);
+          assertEqual(st.settings.maxQuestions, 1);
+        }),
+
+        test('Roster management enforces uniqueness and 4-player minimum', function () {
+          let st = eng.createInitialState();
+          assertEqual(st.gameState.players.length, 4);
+          let threwDup = false;
+          try {
+            eng.addPlayer(st, 'aarav');
+          } catch (_e) {
+            threwDup = true;
+          }
+          assert(threwDup, 'Should reject duplicate player name');
+
+          st = eng.renamePlayer(st, 'p1', 'Riya');
+          assertEqual(eng.findPlayer(st, 'p1').name, 'Riya');
+
+          st = eng.removePlayer(st, 'p4');
+          let threwMin = false;
+          try {
+            eng.startMatch(st);
+          } catch (_e) {
+            threwMin = true;
+          }
+          assert(threwMin, 'Should require 4 active players');
+        }),
+
+        test('Pass-and-play round loop, Detective win, and False Accusation penalty', function () {
+          let st = eng.createInitialState({
+            totalRounds: 2,
+            useFalseAccusationPenalty: true,
+            falseAccusationPenalty: 50
+          });
+          st = eng.startMatch(st, seqRng([0.1, 0.2, 0.3, 0.4]));
+          const killer = eng.getPlayerByRole(st, ns.ROLES.KILLER);
+          const detective = eng.getPlayerByRole(st, ns.ROLES.DETECTIVE);
+          const civilians = st.gameState.players.filter(function (p) { return p.currentRole === ns.ROLES.CIVILIAN; });
+          assert(killer && detective && civilians.length === 2, 'Roles assigned');
+
+          const targetCiv = civilians[0];
+          for (let i = 0; i < 4; i += 1) {
+            const cur = eng.getCurrentRevealPlayer(st);
+            st = eng.advanceReveal(st, cur.id === killer.id ? targetCiv.id : null);
+          }
+          assertEqual(st.gameState.phase, ns.PHASES.CRIME_ANNOUNCEMENT);
+          assertEqual(st.gameState.victimId, targetCiv.id);
+          assertEqual(st.gameState.ambushOccurred, false);
+
+          st = eng.startInterrogation(st);
+          assertEqual(st.gameState.phase, ns.PHASES.INTERROGATION);
+
+          // Victim muted in commsStub during interrogation
+          assertEqual(ns.comms.canPlayerSpeak(st, targetCiv.id), false);
+          assertEqual(ns.comms.canPlayerSpeak(st, civilians[1].id), true);
+
+          // Wrong accusation triggers Scenario B + false accusation penalty on civilians[1]
+          st = eng.openAccusation(st);
+          st = eng.makeAccusation(st, civilians[1].id);
+          assertEqual(st.gameState.phase, ns.PHASES.ROUND_SUMMARY);
+          assertEqual(st.gameState.lastRoundResult.outcome, 'KILLER_ESCAPED');
+          assertEqual(st.gameState.lastRoundResult.scoreDeltas[killer.id], 1000);
+          assertEqual(st.gameState.lastRoundResult.scoreDeltas[detective.id], 0);
+          assertEqual(st.gameState.lastRoundResult.scoreDeltas[targetCiv.id], 200);
+          assertEqual(st.gameState.lastRoundResult.scoreDeltas[civilians[1].id], 150);
+
+          // Round 2: Detective win
+          st = eng.proceedAfterRoundSummary(st, seqRng([0.5, 0.1, 0.7]));
+          const k2 = eng.getPlayerByRole(st, ns.ROLES.KILLER);
+          const d2 = eng.getPlayerByRole(st, ns.ROLES.DETECTIVE);
+          const c2 = st.gameState.players.find(function (p) { return p.currentRole === ns.ROLES.CIVILIAN; });
+          for (let i = 0; i < 4; i += 1) {
+            const cur = eng.getCurrentRevealPlayer(st);
+            st = eng.advanceReveal(st, cur.id === k2.id ? c2.id : null);
+          }
+          st = eng.startInterrogation(st);
+          st = eng.makeAccusation(st, k2.id);
+          assertEqual(st.gameState.lastRoundResult.outcome, 'DETECTIVE_WIN');
+          assertEqual(st.gameState.lastRoundResult.scoreDeltas[d2.id], 600);
+          assertEqual(st.gameState.lastRoundResult.scoreDeltas[k2.id], 0);
+
+          st = eng.proceedAfterRoundSummary(st);
+          assertEqual(st.gameState.phase, ns.PHASES.GAME_OVER);
+          assertEqual(st.gameState.endReason, 'ROUNDS_COMPLETED');
+        }),
+
+        test('Detective Ambush SURVIVE vs CROSSFIRE and AUDIO_MODERATOR mode', function () {
+          let st = eng.createInitialState({ crimeMode: 'AUDIO_MODERATOR', ambushRule: 'CROSSFIRE' });
+          st = eng.startMatch(st, seqRng([0.2, 0.6, 0.4]));
+          const detective = eng.getPlayerByRole(st, ns.ROLES.DETECTIVE);
+          for (let i = 0; i < 4; i += 1) {
+            st = eng.advanceReveal(st, null);
+          }
+          assertEqual(st.gameState.phase, ns.PHASES.CRIME_AUDIO_SELECT);
+          st = eng.submitAudioCrimeTarget(st, detective.id, seqRng([0.1]));
+          assertEqual(st.gameState.phase, ns.PHASES.CRIME_ANNOUNCEMENT);
+          assertEqual(st.gameState.ambushOccurred, true);
+          assert(st.gameState.victimId !== null && st.gameState.victimId !== detective.id, 'Crossfire picks a civilian victim');
+        }),
+
+        test('Prompt deck cap, reshuffle, and timer expiration', function () {
+          let st = eng.createInitialState({ maxQuestions: null, timerSeconds: 15 });
+          st = eng.startMatch(st);
+          const killer = eng.getPlayerByRole(st, ns.ROLES.KILLER);
+          const civ = st.gameState.players.find(function (p) { return p.currentRole === ns.ROLES.CIVILIAN; });
+          for (let i = 0; i < 4; i += 1) {
+            const cur = eng.getCurrentRevealPlayer(st);
+            st = eng.advanceReveal(st, cur.id === killer.id ? civ.id : null);
+          }
+          st = eng.startInterrogation(st);
+
+          const seenFirstCycle = new Set();
+          for (let i = 0; i < 18; i += 1) {
+            st = eng.drawNextPrompt(st);
+            seenFirstCycle.add(st.gameState.currentPrompt.id);
+          }
+          assertEqual(seenFirstCycle.size, 18, 'Draws all 18 prompts without repeating');
+          const lastPromptId = st.gameState.currentPrompt.id;
+          st = eng.drawNextPrompt(st);
+          assert(st.gameState.currentPrompt.id !== lastPromptId, 'Reshuffle avoids immediate repeat');
+
+          for (let s = 0; s < 15; s += 1) {
+            st = eng.tickTimer(st);
+          }
+          assertEqual(st.gameState.phase, ns.PHASES.ROUND_SUMMARY);
+          assertEqual(st.gameState.lastRoundResult.outcome, 'TIMER_EXPIRED');
+        }),
+
+        test('Target Score tiebreaker and Early Match Conclusion thresholds', function () {
+          let st = eng.createInitialState({ winCondition: 'TARGET_SCORE', targetScore: 1000 });
+          st = eng.startMatch(st);
+          st.gameState.phase = ns.PHASES.ROUND_SUMMARY;
+          st.gameState.players[0].score = 1000;
+          st.gameState.players[1].score = 1000;
+          assertEqual(eng.checkMatchCompletion(st), null, 'Tied top score continues sudden death');
+
+          st.gameState.players[0].score = 1200;
+          assertEqual(eng.checkMatchCompletion(st), 'TARGET_SCORE_REACHED');
+
+          // Early leaver (< 4 active)
+          st = eng.setPlayerActive(st, 'p4', false);
+          assertEqual(eng.shouldEndEarly(st), 'EARLY_PLAYER_THRESHOLD');
+
+          // Early majority left (> 50% of 10 starting players leave, while >= 4 remain active)
+          let big = eng.createInitialState();
+          ['P5', 'P6', 'P7', 'P8', 'P9', 'P10'].forEach(function (n) { big = eng.addPlayer(big, n); });
+          big = eng.startMatch(big);
+          big.gameState.phase = ns.PHASES.ROUND_SUMMARY;
+          ['p5', 'p6', 'p7', 'p8', 'p9', 'p10'].forEach(function (id) {
+            big = eng.setPlayerActive(big, id, false);
+          });
+          assertEqual(eng.shouldEndEarly(big), 'EARLY_MAJORITY_LEFT');
+        }),
+
+        test('WebRTC voice manager handles late-joiner renegotiation and role mute', async function () {
+          const sentSignals = [];
+          const mockTrack = { enabled: true, stop: function () {} };
+          if (!window.isSecureContext) {
+            Object.defineProperty(window, 'isSecureContext', {
+              configurable: true,
+              get: function () { return true; }
+            });
+          }
+          Object.defineProperty(navigator, 'mediaDevices', {
+            configurable: true,
+            value: {
+              getUserMedia: async function () {
+                return {
+                  getAudioTracks: function () { return [mockTrack]; },
+                  getTracks: function () { return [mockTrack]; }
+                };
+              }
+            }
+          });
+          window.RTCPeerConnection = function () {
+            this.signalingState = 'stable';
+            this.connectionState = 'new';
+            this.remoteDescription = null;
+            this.localDescription = null;
+            this.addTrack = function () {};
+            this.createOffer = async function () { return { type: 'offer', sdp: 'v=0' }; };
+            this.createAnswer = async function () { return { type: 'answer', sdp: 'v=0' }; };
+            this.setLocalDescription = async function (d) { this.localDescription = d; };
+            this.setRemoteDescription = async function (d) { this.remoteDescription = d; };
+            this.addIceCandidate = async function () {};
+            this.close = function () { this.connectionState = 'closed'; };
+          };
+          window.RTCSessionDescription = function (d) { return d; };
+          window.RTCIceCandidate = function (c) { return c; };
+
+          ns.online = {
+            sendSignal: async function (targetId, kind, payload) {
+              sentSignals.push({ targetId: targetId, kind: kind, payload: payload });
+              return { ok: true };
+            }
+          };
+
+          const stateP1 = {
+            viewerId: 'p1',
+            gameState: {
+              phase: 'INTERROGATION',
+              players: [
+                { id: 'p1', isActive: true, isEliminatedThisRound: true },
+                { id: 'p2', isActive: true, isEliminatedThisRound: false }
+              ]
+            }
+          };
+
+          ns.voice.enforceRoleMute(stateP1);
+          const joined = await ns.voice.joinVoice(stateP1);
+          assertEqual(joined, true, 'Voice join succeeded');
+          assertEqual(mockTrack.enabled, false, 'Victim track forced muted in interrogation');
+          await new Promise(function (r) { setTimeout(r, 10); });
+          const initialOffers = sentSignals.filter(function (s) { return s.kind === 'offer' && s.targetId === 'p2'; });
+          assertEqual(initialOffers.length, 1, 'p1 initially offers to p2');
+
+          // Simulate p2 joining voice late and sending voice-ready to p1
+          await ns.voice.handleSignal({ fromPlayerId: 'p2', kind: 'voice-ready', payload: {} }, stateP1);
+          await new Promise(function (r) { setTimeout(r, 10); });
+          const allOffers = sentSignals.filter(function (s) { return s.kind === 'offer' && s.targetId === 'p2'; });
+          assertEqual(allOffers.length, 2, 'p1 renegotiates fresh offer when p2 joins late');
+
+          // Summary unmutes Victim
+          ns.voice.enforceRoleMute({
+            viewerId: 'p1',
+            gameState: {
+              phase: 'ROUND_SUMMARY',
+              players: [
+                { id: 'p1', isActive: true, isEliminatedThisRound: true },
+                { id: 'p2', isActive: true, isEliminatedThisRound: false }
+              ]
+            }
+          });
+          assertEqual(mockTrack.enabled, true, 'Victim track unmuted in Round Summary');
+
+          ns.voice.leaveVoice();
+          const leaves = sentSignals.filter(function (s) { return s.kind === 'voice-leave'; });
+          assert(leaves.length >= 1, 'leaveVoice notifies peers');
+        }),
+
+        test('Local pass-and-play players can leave mid-round cleanly', function () {
+          let st = eng.createInitialState();
+          st = eng.addPlayer(st, 'Rohan');
+          st = eng.startMatch(st, seqRng([0.1, 0.2, 0.3, 0.4, 0.5]));
+          const killer = eng.getPlayerByRole(st, ns.ROLES.KILLER);
+          const detective = eng.getPlayerByRole(st, ns.ROLES.DETECTIVE);
+          const civs = st.gameState.players.filter(function (p) { return p.currentRole === ns.ROLES.CIVILIAN; });
+          assertEqual(civs.length, 3);
+
+          // A Civilian leaves during ROLE_REVEAL (4 active remain)
+          st = eng.leaveMatchMidGame(st, civs[2].id);
+          assertEqual(eng.getActivePlayers(st).length, 4);
+          assertEqual(st.gameState.phase, ns.PHASES.ROLE_REVEAL);
+
+          // Complete reveal for remaining 4 players
+          for (let i = 0; i < 4; i += 1) {
+            const cur = eng.getCurrentRevealPlayer(st);
+            st = eng.advanceReveal(st, cur.id === killer.id ? civs[0].id : null);
+          }
+          st = eng.startInterrogation(st);
+
+          // Detective leaves mid-interrogation (3 active remain -> Early Match Conclusion)
+          st = eng.leaveMatchMidGame(st, detective.id);
+          assertEqual(st.gameState.phase, ns.PHASES.GAME_OVER);
+          assertEqual(st.gameState.endReason, 'EARLY_PLAYER_THRESHOLD');
+        })
+      ];
+
+      Promise.all(queue).then(function () {
+        const out = document.getElementById('test-output');
+        out.setAttribute('data-passed', String(passed));
+        out.setAttribute('data-failed', String(failed));
+        out.textContent = results.join('\n') + '\n\nSUMMARY: ' + passed + ' passed, ' + failed + ' failed';
+      });
+    })();
+  </script>
+</body>
+</html>

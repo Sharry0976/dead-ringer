@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Dead Ringer — Social Deduction Party Game</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- [Previous implementation - Step 1]
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dead Ringer — Social Deduction Party Game</title>
+  <link rel="stylesheet" href="styles.css" />
+  -->
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">DR</span>
+        <div>
+          <h1 class="brand-title">Dead Ringer</h1>
+          <p class="brand-subtitle" id="brand-subtitle">Cross-Platform Social Deduction</p>
+          <!-- [Previous implementation - Step 1]
+          <p class="brand-subtitle">Pass-and-Play Social Deduction</p>
+          -->
+        </div>
+      </div>
+      <div class="topbar-actions" id="topbar-actions"></div>
+    </header>
+
+    <main id="app-root" class="app-main" aria-live="polite"></main>
+  </div>
+
+  <!-- Modal Portal -->
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+
+  <!-- Core Modules (loaded in dependency order so file:// and http:// both work) -->
+  <script src="src/data/prompts.js"></script>
+  <script src="src/engine/gameEngine.js"></script>
+  <script src="src/audio/sfx.js"></script>
+  <script src="src/comms/commsStub.js"></script>
+  <script src="src/comms/onlineClient.js"></script>
+  <script src="src/comms/voiceRtc.js"></script>
+  <script src="src/ui/screens.js"></script>
+  <script src="src/ui/onlineScreens.js"></script>
+  <script src="src/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      navigator.serviceWorker.register('/sw.js').catch(function () {});
+    }
+  </script>
+  <!-- [Previous implementation - Step 1]
+  <script src="src/data/prompts.js"></script>
+  <script src="src/engine/gameEngine.js"></script>
+  <script src="src/audio/sfx.js"></script>
+  <script src="src/comms/commsStub.js"></script>
+  <script src="src/ui/screens.js"></script>
+  <script src="src/app.js"></script>
+  -->
+</body>
+</html>

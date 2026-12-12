@@ -1,0 +1,44 @@
+# Dead Ringer
+
+**Dead Ringer** is a zero-dependency social deduction and rapid-fire interrogation party game inspired by *Raja Mantri Chor Sipahi* (*Chor Police*). Playable **locally on one device (Pass & Play)** or **online across phones, tablets, and laptops** using 5-character room codes, live text chat, and WebRTC voice.
+
+## Features
+- **Two Modes in One App:**
+  - **Local Pass & Play:** Works completely offline (`file://` or any static server), with optional **Audio Moderator** voice cues.
+  - **Online Rooms:** Authoritative Python 3 server (`server.py`) with 5-character room codes, `?room=CODE` invite links, per-player secret role sanitization, simultaneous role reveal, live SSE chat, and peer-to-peer WebRTC voice.
+- **Role Safeguards & Rules:**
+  - **Detective Ambush:** Choose between **Close Call** (Detective survives; no elimination) or **Crossfire** (random Civilian eliminated).
+  - **Victim Silence:** Eliminated Victim is automatically muted in both text chat (`403`) and WebRTC microphone tracks during `INTERROGATION` and `ACCUSATION`.
+  - **Configurable Scoring & Length:** Fixed rounds or Target Score (with sudden-death tiebreakers), customizable Killer/Detective/Civilian points, optional customizable False Accusation Penalty, countdown timer, and an 18-card non-repeating interrogation prompt deck.
+- **Installable PWA:** Includes `manifest.webmanifest` and `sw.js`.
+
+## Quick Start
+
+### Option 1: Online Multiplayer (Python 3 stdlib, no `pip install` needed)
+```powershell
+python server.py
+```
+Open `http://localhost:8000` (or the printed LAN URL on other devices).
+
+#### Enabling Microphone Voice Chat on LAN Mobile Devices
+Browsers require a secure context (`https://` or `localhost`) for `navigator.mediaDevices.getUserMedia()`. To enable live WebRTC voice across phones on your local Wi-Fi:
+```powershell
+python server.py --ssl
+```
+This auto-generates a local self-signed certificate in `certs/` (when `openssl` is available) and starts HTTPS on port `8000`. You can also supply your own certificate:
+```powershell
+python server.py --cert path/to/cert.pem --key path/to/key.pem --port 8443
+```
+
+### Option 2: Local Pass & Play Only
+Open `index.html` directly in any browser, or run any static server:
+```powershell
+python -m http.server 8000
+```
+
+## Running the Test Suite
+Run all Python backend unit tests, HTTP/HTTPS + SSE integration tests, and headless browser JS engine/WebRTC unit tests:
+```powershell
+python -m unittest discover -s tests -v
+```
+Or open `tests/test_game_engine.html` directly in a browser to inspect the JS unit test results.
