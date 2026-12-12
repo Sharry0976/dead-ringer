@@ -36,6 +36,11 @@ Open `index.html` directly in any browser, or run any static server:
 python -m http.server 8000
 ```
 
+### Option 3: GitHub Pages (Frontend) + Render (Online Backend)
+- **Render Backend:** Deploy this repo as a Python Web Service using `render.yaml` (`Start Command: python server.py`, single instance). Your live Render backend (`https://dead-ringer.onrender.com`) also serves the full web app directly.
+- **GitHub Pages Frontend:** Enable GitHub Pages on `main` / `/ (root)`. When opened on `*.github.io`, `src/comms/onlineClient.js` automatically connects to `https://dead-ringer.onrender.com` (using CORS + SSE) for Online Rooms, while keeping **Local Pass & Play** available instantly even when the Render free-tier instance is waking up.
+- You can override the API origin at runtime via `?api=https://your-backend.example.com`.
+
 ## Running the Test Suite
 Run all Python backend unit tests, HTTP/HTTPS + SSE integration tests, and headless browser JS engine/WebRTC unit tests:
 ```powershell

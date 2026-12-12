@@ -20,6 +20,7 @@
   let ui = {
     appMode: 'ONLINE', // 'ONLINE' | 'LOCAL'
     serverAvailable: false,
+    checkingServer: Boolean(ns.online),
     prefillRoomCode: getQueryRoomCode(),
     onlineError: null,
     onlineNotice: null,
@@ -404,7 +405,8 @@
         case 'copy-room-link': {
           ns.sfx.playTap();
           if (onlineState) {
-            const shareUrl = root.location.origin + '/?room=' + encodeURIComponent(onlineState.roomCode);
+            const basePath = (root.location.pathname || '/');
+            const shareUrl = root.location.origin + basePath + '?room=' + encodeURIComponent(onlineState.roomCode);
             const onCopied = function () {
               ui.onlineNotice = 'Invite link copied: ' + shareUrl;
               render();
@@ -534,6 +536,11 @@
           ns.sfx.playTap();
           if (ns.voice) ns.voice.toggleMute();
           break;
+        }
+        case 'retry-server-check': {
+          ns.sfx.playTap();
+          checkOnlineServer(true);
+          return;
         }
         default:
           break;
@@ -899,10 +906,16 @@
     }
   }
 
-  if (ns.online) {
+  function checkOnlineServer(isRetry) {
+    if (!ns.online) return;
+    ui.checkingServer = true;
+    if (isRetry) {
+      renderPreservingEntryInputs();
+    }
     ns.online.checkServerAvailable().then(function (ok) {
+      ui.checkingServer = false;
       ui.serverAvailable = ok;
-      if (!ok && !ui.prefillRoomCode) {
+      if (!ok && !ui.prefillRoomCode && !isRetry) {
         ui.appMode = 'LOCAL';
         renderPreservingEntryInputs();
         return;
@@ -914,7 +927,11 @@
         );
         const shouldReconnect = Boolean(savedSession) && (!ui.prefillRoomCode || !inviteForDifferentRoom);
         if (!shouldReconnect) {
-          renderPreservingEntryInputs();
+          if (ui.appMode === 'ONLINE') {
+            renderPreservingEntryInputs();
+          } else {
+            render();
+          }
           return;
         }
         ns.online.reconnectIfSaved().then(function (reconnected) {
@@ -922,13 +939,21 @@
             onlineState = reconnected;
             ui.appMode = 'ONLINE';
             render();
-          } else {
+          } else if (ui.appMode === 'ONLINE') {
             renderPreservingEntryInputs();
+          } else {
+            render();
           }
         });
       } else {
-        renderPreservingEntryInputs();
+        if (ui.appMode === 'ONLINE') {
+          renderPreservingEntryInputs();
+        } else {
+          render();
+        }
       }
     });
   }
+
+  checkOnlineServer(false);
 })(typeof window !== 'undefined' ? window : globalThis);

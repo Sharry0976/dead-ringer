@@ -1,19 +1,19 @@
-const CACHE_NAME = 'dead-ringer-shell-v2';
+const CACHE_NAME = 'dead-ringer-shell-v3';
 const SHELL_ASSETS = [
-  '/',
-  '/index.html',
-  '/styles.css',
-  '/manifest.webmanifest',
-  '/assets/icon.svg',
-  '/src/data/prompts.js',
-  '/src/engine/gameEngine.js',
-  '/src/audio/sfx.js',
-  '/src/comms/commsStub.js',
-  '/src/comms/onlineClient.js',
-  '/src/comms/voiceRtc.js',
-  '/src/ui/screens.js',
-  '/src/ui/onlineScreens.js',
-  '/src/app.js'
+  './',
+  './index.html',
+  './styles.css',
+  './manifest.webmanifest',
+  './assets/icon.svg',
+  './src/data/prompts.js',
+  './src/engine/gameEngine.js',
+  './src/audio/sfx.js',
+  './src/comms/commsStub.js',
+  './src/comms/onlineClient.js',
+  './src/comms/voiceRtc.js',
+  './src/ui/screens.js',
+  './src/ui/onlineScreens.js',
+  './src/app.js'
 ];
 
 self.addEventListener('install', function (event) {
@@ -40,7 +40,11 @@ self.addEventListener('activate', function (event) {
 
 self.addEventListener('fetch', function (event) {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api/') || event.request.method !== 'GET') {
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
+    event.request.method !== 'GET'
+  ) {
     return;
   }
   event.respondWith(

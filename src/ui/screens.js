@@ -63,7 +63,7 @@
       : '';
 
     const modeTabs = ns.onlineUi && ns.onlineUi.renderModeTabs
-      ? ns.onlineUi.renderModeTabs('LOCAL', ui.serverAvailable)
+      ? ns.onlineUi.renderModeTabs('LOCAL', ui.serverAvailable, ui.checkingServer)
       : '';
 
     /* [Previous implementation - Step 4]

@@ -514,6 +514,26 @@ class MultiplayerIntegrationTests(unittest.TestCase):
         self.assertEqual(final_check["state"]["gameState"]["phase"], "GAME_OVER")
         self.assertEqual(final_check["state"]["gameState"]["endReason"], "EARLY_PLAYER_THRESHOLD")
 
+    def test_cors_preflight_and_headers_for_github_pages(self) -> None:
+        req_opt = urllib.request.Request(
+            self.base_url + "/api/rooms",
+            method="OPTIONS",
+            headers={
+                "Origin": "https://sharry0976.github.io",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Content-Type",
+            },
+        )
+        with urllib.request.urlopen(req_opt, timeout=5) as resp:
+            self.assertEqual(resp.status, 204)
+            self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "*")
+            self.assertIn("POST", resp.headers.get("Access-Control-Allow-Methods", ""))
+            self.assertIn("Content-Type", resp.headers.get("Access-Control-Allow-Headers", ""))
+
+        with urllib.request.urlopen(self.base_url + "/api/health", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "*")
+
     def test_https_server_with_self_signed_cert(self) -> None:
         if not server.find_openssl_bin():
             self.skipTest("OpenSSL binary not found for self-signed cert generation")

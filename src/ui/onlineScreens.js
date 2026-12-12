@@ -35,7 +35,13 @@
     });
   }
 
-  function renderModeTabs(mode, serverAvailable) {
+  function renderModeTabs(mode, serverAvailable, checkingServer) {
+    let statusPill = '<span class="pill pill-civilian" style="margin-left:auto;">Server Live</span>';
+    if (checkingServer) {
+      statusPill = '<span class="pill pill-detective" style="margin-left:auto;">Waking Server…</span>';
+    } else if (!serverAvailable) {
+      statusPill = '<span class="pill pill-victim" style="margin-left:auto;">Offline Mode</span>';
+    }
     return (
       '<div class="mode-tabs">' +
         '<button class="mode-tab' + (mode === 'ONLINE' ? ' active' : '') + '" data-action="switch-mode-online">' +
@@ -44,9 +50,7 @@
         '<button class="mode-tab' + (mode === 'LOCAL' ? ' active' : '') + '" data-action="switch-mode-local">' +
           'Local Pass &amp; Play' +
         '</button>' +
-        (!serverAvailable
-          ? '<span class="pill pill-victim" style="margin-left:auto;">Offline Mode</span>'
-          : '<span class="pill pill-civilian" style="margin-left:auto;">Server Live</span>') +
+        statusPill +
       '</div>'
     );
   }
@@ -56,12 +60,19 @@
     const errHtml = ui.onlineError
       ? '<div class="alert alert-danger" role="alert">' + esc(ui.onlineError) + '</div>'
       : '';
-    const offlineBanner = !ui.serverAvailable
-      ? '<div class="alert alert-warning">Online server not detected on this origin. Start <code>python server.py</code> and open its URL, or switch to <strong>Local Pass &amp; Play</strong>.</div>'
-      : '';
+    let offlineBanner = '';
+    if (ui.checkingServer) {
+      offlineBanner = '<div class="alert alert-warning">Connecting to online server (Render free tier may take up to 30–50s to wake up)…</div>';
+    } else if (!ui.serverAvailable) {
+      offlineBanner =
+        '<div class="alert alert-warning row-between">' +
+          '<span>Online server is currently unreachable. Start <code>python server.py</code>, retry waking the server, or switch to <strong>Local Pass &amp; Play</strong>.</span>' +
+          '<button type="button" class="btn btn-sm btn-amber" data-action="retry-server-check">Retry Server</button>' +
+        '</div>';
+    }
 
     return (
-      renderModeTabs('ONLINE', ui.serverAvailable) +
+      renderModeTabs('ONLINE', ui.serverAvailable, ui.checkingServer) +
       errHtml +
       offlineBanner +
       '<div class="grid-2">' +

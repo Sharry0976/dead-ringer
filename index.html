@@ -50,7 +50,7 @@
   <script src="src/app.js"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-      navigator.serviceWorker.register('/sw.js').catch(function () {});
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
     }
   </script>
   <!-- [Previous implementation - Step 1]

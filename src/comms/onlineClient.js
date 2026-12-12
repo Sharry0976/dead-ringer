@@ -4,7 +4,31 @@
   const ns = (root.DeadRinger = root.DeadRinger || {});
   const SESSION_KEY = 'dead_ringer_online_session_v1';
 
+  const DEFAULT_GITHUB_PAGES_API = 'https://dead-ringer.onrender.com';
+
+  function resolveApiBase() {
+    if (root.DEAD_RINGER_API_BASE) {
+      return String(root.DEAD_RINGER_API_BASE).replace(/\/+$/, '');
+    }
+    try {
+      const params = new URLSearchParams((root.location && root.location.search) || '');
+      const paramApi = (params.get('api') || '').trim();
+      if (paramApi) {
+        return paramApi.replace(/\/+$/, '');
+      }
+    } catch (_e) {}
+    if (
+      root.location &&
+      root.location.hostname &&
+      root.location.hostname.toLowerCase().endsWith('.github.io')
+    ) {
+      return DEFAULT_GITHUB_PAGES_API;
+    }
+    return '';
+  }
+
   function createOnlineClient() {
+    const apiBase = resolveApiBase();
     let session = loadSession();
     let eventSource = null;
     let listeners = {
@@ -50,8 +74,12 @@
       });
     }
 
+    function apiUrl(path) {
+      return apiBase + path;
+    }
+
     async function postJson(url, body) {
-      const res = await fetch(url, {
+      const res = await fetch(apiUrl(url), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body || {})
@@ -66,11 +94,11 @@
     }
 
     async function checkServerAvailable() {
-      if (root.location && root.location.protocol === 'file:') {
+      if (root.location && root.location.protocol === 'file:' && !apiBase) {
         return false;
       }
       try {
-        const res = await fetch('/api/health', { cache: 'no-store' });
+        const res = await fetch(apiUrl('/api/health'), { cache: 'no-store' });
         if (!res.ok) return false;
         const data = await res.json();
         return Boolean(data && data.ok);
@@ -82,13 +110,14 @@
     function connectEvents() {
       disconnectEvents();
       if (!session) return;
-      const url =
+      const url = apiUrl(
         '/api/rooms/events?room=' +
         encodeURIComponent(session.roomCode) +
         '&playerId=' +
         encodeURIComponent(session.playerId) +
         '&token=' +
-        encodeURIComponent(session.token);
+        encodeURIComponent(session.token)
+      );
 
       eventSource = new root.EventSource(url);
       emit('status', 'CONNECTING');
@@ -228,6 +257,7 @@
 
     return {
       on: on,
+      getApiBase: function () { return apiBase; },
       checkServerAvailable: checkServerAvailable,
       createRoom: createRoom,
       joinRoom: joinRoom,
