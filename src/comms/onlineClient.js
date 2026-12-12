@@ -239,6 +239,26 @@
       });
     }
 
+    async function fetchIceServers() {
+      if (!session) return null;
+      const url = apiUrl(
+        '/api/ice-servers?room=' +
+        encodeURIComponent(session.roomCode) +
+        '&playerId=' +
+        encodeURIComponent(session.playerId) +
+        '&token=' +
+        encodeURIComponent(session.token)
+      );
+      const res = await fetch(url, { cache: 'no-store' });
+      const data = await res.json().catch(function () {
+        return {};
+      });
+      if (!res.ok || !Array.isArray(data.iceServers)) {
+        throw new Error(data.error || 'Failed to fetch ICE servers.');
+      }
+      return data.iceServers;
+    }
+
     async function sendSignal(targetPlayerId, kind, payload) {
       if (!session) return;
       return postJson('/api/rooms/signal', {
@@ -265,6 +285,7 @@
       leaveRoom: leaveRoom,
       sendAction: sendAction,
       sendChat: sendChat,
+      fetchIceServers: fetchIceServers,
       sendSignal: sendSignal,
       getSession: getSession
     };

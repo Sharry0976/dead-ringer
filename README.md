@@ -41,6 +41,13 @@ python -m http.server 8000
 - **GitHub Pages Frontend:** Enable GitHub Pages on `main` / `/ (root)`. When opened on `*.github.io`, `src/comms/onlineClient.js` automatically connects to `https://dead-ringer.onrender.com` (using CORS + SSE) for Online Rooms, while keeping **Local Pass & Play** available instantly even when the Render free-tier instance is waking up.
 - You can override the API origin at runtime via `?api=https://your-backend.example.com`.
 
+#### Private TURN Relay Configuration (Recommended for Mobile Voice)
+To keep TURN credentials out of your public repository, configure them as **Environment Variables** on Render (served only to authenticated room players via `GET /api/ice-servers`):
+- `STUN_URLS` — optional comma-separated STUN URLs (e.g. `stun:stun.relay.metered.ca:80`)
+- `TURN_URLS` — comma-separated TURN/TURNS URLs (e.g. `turn:global.relay.metered.ca:80,turn:global.relay.metered.ca:443,turns:global.relay.metered.ca:443?transport=tcp`)
+- `TURN_USERNAME` & `TURN_CREDENTIAL` — your TURN credentials
+- *(Alternative)* `METERED_APP_DOMAIN` & `METERED_API_KEY` (to fetch ephemeral Metered credentials server-side), or `ICE_SERVERS_JSON` (full JSON array).
+
 ## Running the Test Suite
 Run all Python backend unit tests, HTTP/HTTPS + SSE integration tests, and headless browser JS engine/WebRTC unit tests:
 ```powershell

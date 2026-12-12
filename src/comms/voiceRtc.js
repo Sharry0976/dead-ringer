@@ -3,15 +3,14 @@
 
   const ns = (root.DeadRinger = root.DeadRinger || {});
 
-  const RTC_CONFIG = {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' }
-    ]
-  };
+  const DEFAULT_ICE_SERVERS = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ];
 
   function createVoiceManager() {
     let localStream = null;
+    let activeIceServers = null;
     let peers = {}; // peerId -> { pc, audioEl, pendingIce, connected }
     let lastOnlineState = null;
     let joined = false;
@@ -70,6 +69,23 @@
       }
     }
 
+    async function refreshIceServers() {
+      if (root.DEAD_RINGER_ICE_SERVERS) {
+        activeIceServers = root.DEAD_RINGER_ICE_SERVERS;
+        return;
+      }
+      if (ns.online && typeof ns.online.fetchIceServers === 'function') {
+        try {
+          const fetched = await ns.online.fetchIceServers();
+          if (Array.isArray(fetched) && fetched.length > 0) {
+            activeIceServers = fetched;
+          }
+        } catch (_err) {
+          // Fall back to default public STUN servers if TURN endpoint is unavailable
+        }
+      }
+    }
+
     async function joinVoice(onlineState) {
       lastError = null;
       if (onlineState) {
@@ -83,6 +99,7 @@
       if (joined) return true;
       try {
         localStream = await root.navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        await refreshIceServers();
         joined = true;
         applyTrackMuteState();
         syncPeers(onlineState || lastOnlineState);
@@ -111,6 +128,7 @@
         });
       }
       joined = false;
+      activeIceServers = null;
       Object.keys(peers).forEach(closePeer);
       peers = {};
       if (localStream) {
@@ -152,7 +170,9 @@
     function ensurePeer(peerId, localId, initiateOffer) {
       if (peers[peerId]) return peers[peerId];
 
-      const pc = new root.RTCPeerConnection(RTC_CONFIG);
+      const pc = new root.RTCPeerConnection({
+        iceServers: root.DEAD_RINGER_ICE_SERVERS || activeIceServers || DEFAULT_ICE_SERVERS
+      });
       const audioEl = document.createElement('audio');
       audioEl.autoplay = true;
       audioEl.playsInline = true;

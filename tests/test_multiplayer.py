@@ -15,6 +15,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from unittest import mock
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
@@ -533,6 +534,34 @@ class MultiplayerIntegrationTests(unittest.TestCase):
         with urllib.request.urlopen(self.base_url + "/api/health", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
             self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "*")
+
+    def test_ice_servers_endpoint_requires_room_auth_and_reads_env(self) -> None:
+        # Unauthenticated requests must be rejected so TURN creds are never exposed publicly
+        st_unauth, _ = self.request_json("GET", "/api/ice-servers")
+        self.assertEqual(st_unauth, 401)
+
+        _, host_res = self.request_json("POST", "/api/rooms", {"name": "Aarav"})
+        code = host_res["roomCode"]
+        pid = host_res["playerId"]
+        tok = host_res["token"]
+
+        env_patch = {
+            "STUN_URLS": "stun:stun.relay.example:80",
+            "TURN_URLS": "turn:relay.example:80,turns:relay.example:443?transport=tcp",
+            "TURN_USERNAME": "secret_user",
+            "TURN_CREDENTIAL": "secret_pass",
+        }
+        with mock.patch.dict(os.environ, env_patch, clear=False):
+            st_ok, data = self.request_json(
+                "GET",
+                f"/api/ice-servers?room={code}&playerId={pid}&token={tok}",
+            )
+        self.assertEqual(st_ok, 200)
+        servers = data["iceServers"]
+        self.assertTrue(any(s.get("urls") == "stun:stun.relay.example:80" for s in servers))
+        turn_entries = [s for s in servers if str(s.get("urls", "")).startswith("turn")]
+        self.assertEqual(len(turn_entries), 2)
+        self.assertTrue(all(s.get("username") == "secret_user" and s.get("credential") == "secret_pass" for s in turn_entries))
 
     def test_https_server_with_self_signed_cert(self) -> None:
         if not server.find_openssl_bin():

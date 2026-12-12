@@ -21,6 +21,7 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
+import urllib.request
 
 import server_engine as engine
 
@@ -30,6 +31,52 @@ ROOMS_LOCK = threading.RLock()
 ROOMS: Dict[str, Dict[str, Any]] = {}
 # Map (room_code, player_id) -> list of subscriber queues
 SUBSCRIBERS: Dict[Tuple[str, str], List[queue.Queue]] = {}
+
+
+DEFAULT_PUBLIC_ICE_SERVERS: List[Dict[str, Any]] = [
+    {"urls": "stun:stun.l.google.com:19302"},
+    {"urls": "stun:stun1.l.google.com:19302"},
+]
+
+
+def get_ice_servers() -> List[Dict[str, Any]]:
+    raw_json = os.environ.get("ICE_SERVERS_JSON", "").strip()
+    if raw_json:
+        try:
+            parsed = json.loads(raw_json)
+            if isinstance(parsed, list) and parsed:
+                return parsed
+        except Exception:
+            pass
+
+    metered_domain = os.environ.get("METERED_APP_DOMAIN", "").strip()
+    metered_key = os.environ.get("METERED_API_KEY", "").strip()
+    if metered_domain and metered_key:
+        try:
+            url = f"https://{metered_domain}/api/v1/turn/credentials?apiKey={metered_key}"
+            with urllib.request.urlopen(url, timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                if isinstance(data, list) and data:
+                    return data
+        except Exception:
+            pass
+
+    servers: List[Dict[str, Any]] = list(DEFAULT_PUBLIC_ICE_SERVERS)
+    stun_urls = [u.strip() for u in os.environ.get("STUN_URLS", "").split(",") if u.strip()]
+    for u in stun_urls:
+        servers.append({"urls": u})
+
+    turn_urls = [u.strip() for u in os.environ.get("TURN_URLS", "").split(",") if u.strip()]
+    turn_user = os.environ.get("TURN_USERNAME", "").strip()
+    turn_cred = os.environ.get("TURN_CREDENTIAL", "").strip()
+    for u in turn_urls:
+        entry: Dict[str, Any] = {"urls": u}
+        if turn_user:
+            entry["username"] = turn_user
+        if turn_cred:
+            entry["credential"] = turn_cred
+        servers.append(entry)
+    return servers
 
 
 def broadcast_state(room_code: str) -> None:
@@ -146,6 +193,10 @@ class DeadRingerHandler(SimpleHTTPRequestHandler):
             self.send_json(HTTPStatus.OK, {"ok": True, "rooms": len(ROOMS)})
             return
 
+        if parsed.path == "/api/ice-servers":
+            self.handle_ice_servers(parsed.query)
+            return
+
         if parsed.path == "/api/rooms/events":
             self.handle_sse(parsed.query)
             return
@@ -153,6 +204,19 @@ class DeadRingerHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/":
             self.path = "/index.html"
         super().do_GET()
+
+    def handle_ice_servers(self, raw_query: str) -> None:
+        params = parse_qs(raw_query)
+        room_code = (params.get("room", [""])[0]).strip().upper()
+        player_id = (params.get("playerId", [""])[0]).strip()
+        token = (params.get("token", [""])[0]).strip()
+        with ROOMS_LOCK:
+            try:
+                self.authenticate(room_code, player_id, token)
+            except (KeyError, PermissionError) as exc:
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"error": str(exc)})
+                return
+        self.send_json(HTTPStatus.OK, {"iceServers": get_ice_servers()})
 
     def handle_sse(self, raw_query: str) -> None:
         params = parse_qs(raw_query)

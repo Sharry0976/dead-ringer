@@ -269,7 +269,9 @@
               }
             }
           });
-          window.RTCPeerConnection = function () {
+          let seenRtcConfig = null;
+          window.RTCPeerConnection = function (cfg) {
+            seenRtcConfig = cfg;
             this.signalingState = 'stable';
             this.connectionState = 'new';
             this.remoteDescription = null;
@@ -286,6 +288,12 @@
           window.RTCIceCandidate = function (c) { return c; };
 
           ns.online = {
+            fetchIceServers: async function () {
+              return [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'turn:relay.example.com:443', username: 'u', credential: 'p' }
+              ];
+            },
             sendSignal: async function (targetId, kind, payload) {
               sentSignals.push({ targetId: targetId, kind: kind, payload: payload });
               return { ok: true };
@@ -308,6 +316,11 @@
           assertEqual(joined, true, 'Voice join succeeded');
           assertEqual(mockTrack.enabled, false, 'Victim track forced muted in interrogation');
           await new Promise(function (r) { setTimeout(r, 10); });
+          assert(seenRtcConfig && Array.isArray(seenRtcConfig.iceServers), 'RTCPeerConnection receives iceServers');
+          assert(
+            seenRtcConfig.iceServers.some(function (s) { return String(s.urls) === 'turn:relay.example.com:443'; }),
+            'Fetched TURN relay is passed to RTCPeerConnection'
+          );
           const initialOffers = sentSignals.filter(function (s) { return s.kind === 'offer' && s.targetId === 'p2'; });
           assertEqual(initialOffers.length, 1, 'p1 initially offers to p2');
 

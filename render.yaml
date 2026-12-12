@@ -9,3 +9,11 @@ services:
     envVars:
       - key: ALLOWED_ORIGIN
         value: "*"
+      - key: STUN_URLS
+        sync: false
+      - key: TURN_URLS
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false
